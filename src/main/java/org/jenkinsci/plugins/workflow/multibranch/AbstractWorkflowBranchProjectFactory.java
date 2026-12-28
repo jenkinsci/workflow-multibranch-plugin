@@ -24,16 +24,21 @@
 
 package org.jenkinsci.plugins.workflow.multibranch;
 
+import com.thoughtworks.xstream.XStreamException;
 import edu.umd.cs.findbugs.annotations.NonNull;
 import hudson.BulkChange;
 import hudson.model.Item;
+import hudson.model.Items;
 import java.io.IOException;
+import java.util.List;
+import java.util.Objects;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import jenkins.branch.Branch;
 import jenkins.branch.BranchProjectFactory;
 import jenkins.branch.BranchProjectFactoryDescriptor;
 import jenkins.branch.MultiBranchProject;
+import jenkins.scm.api.SCMHead;
 import jenkins.scm.api.SCMSource;
 import jenkins.scm.api.SCMSourceCriteria;
 import org.jenkinsci.plugins.workflow.flow.FlowDefinition;
@@ -65,19 +70,74 @@ public abstract class AbstractWorkflowBranchProjectFactory extends BranchProject
     @NonNull
     @Override public WorkflowJob setBranch(@NonNull WorkflowJob project, @NonNull Branch branch) {
         try (BulkChange bc = new BulkChange(project)) {
-            project.setDefinition(createDefinition());
+            FlowDefinition newDefinition = createDefinition();
+            boolean definitionChanged = !objectsOrXmlEqual(project.getDefinition(), newDefinition);
+            if (definitionChanged) {
+                project.setDefinition(newDefinition);
+            }
             BranchJobProperty property = project.getProperty(BranchJobProperty.class);
             if (property == null) {
                 project.addProperty(new BranchJobProperty(branch));
-            } else { // TODO may add equality check if https://github.com/jenkinsci/branch-api-plugin/pull/36 or equivalent is implemented
+                bc.commit();
+            } else if (definitionChanged || !branchesEqual(property.getBranch(), branch)) {
                 property.setBranch(branch);
-                project.save();
+                bc.commit();
+            } else {
+                property.setBranch(branch);
             }
-            bc.commit();
         } catch (IOException x) {
             LOGGER.log(Level.WARNING, null, x);
         }
         return project;
+    }
+
+    private static boolean branchesEqual(@NonNull Branch a, @NonNull Branch b) {
+        if (a == b) {
+            return true;
+        }
+        if (a.getClass() != b.getClass() || !a.equals(b)) {
+            return false;
+        }
+        SCMHead aHead = a.getHead();
+        SCMHead bHead = b.getHead();
+        if (aHead.getClass() != SCMHead.class && !objectsOrXmlEqual(aHead, bHead)) {
+            return false;
+        }
+        return collectionsOrXmlEqual(a.getActions(), b.getActions())
+                && collectionsOrXmlEqual(a.getProperties(), b.getProperties())
+                && objectsOrXmlEqual(a.getScm(), b.getScm());
+    }
+
+    private static boolean collectionsOrXmlEqual(@NonNull List<?> a, @NonNull List<?> b) {
+        if (a.isEmpty() && b.isEmpty()) {
+            return true;
+        }
+        if (a.size() != b.size()) {
+            return false;
+        }
+        if (a.equals(b)) {
+            return true;
+        }
+        return xmlEquals(a, b);
+    }
+
+    private static boolean objectsOrXmlEqual(Object a, Object b) {
+        if (Objects.equals(a, b)) {
+            return true;
+        }
+        if (a == null || b == null || a.getClass() != b.getClass()) {
+            return false;
+        }
+        return xmlEquals(a, b);
+    }
+
+    private static boolean xmlEquals(@NonNull Object a, @NonNull Object b) {
+        try {
+            return Items.XSTREAM2.toXML(a).equals(Items.XSTREAM2.toXML(b));
+        } catch (XStreamException e) {
+            LOGGER.log(Level.FINE, "Could not serialize objects to compare for equality", e);
+            return false;
+        }
     }
 
     @Override public boolean isProject(Item item) {

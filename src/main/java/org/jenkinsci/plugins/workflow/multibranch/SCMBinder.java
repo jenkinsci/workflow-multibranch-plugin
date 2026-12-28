@@ -41,6 +41,7 @@ import hudson.model.TaskListener;
 import hudson.scm.SCM;
 import java.io.IOException;
 import java.util.List;
+import java.util.Objects;
 import jenkins.branch.Branch;
 import jenkins.scm.api.SCMFileSystem;
 import jenkins.scm.api.SCMHead;
@@ -78,6 +79,21 @@ public class SCMBinder extends FlowDefinition {
 
     public SCMBinder(String scriptPath) {
         this.scriptPath = scriptPath;
+    }
+
+    @Override public boolean equals(Object o) {
+        if (this == o) {
+            return true;
+        }
+        if (o == null || getClass() != o.getClass()) {
+            return false;
+        }
+        SCMBinder scmBinder = (SCMBinder) o;
+        return Objects.equals(scriptPath, scmBinder.scriptPath);
+    }
+
+    @Override public int hashCode() {
+        return Objects.hash(scriptPath);
     }
 
     @Override public FlowExecution create(FlowExecutionOwner handle, TaskListener listener, List<? extends Action> actions) throws Exception {
